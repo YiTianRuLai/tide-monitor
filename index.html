@@ -1,0 +1,94 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#070d19">
+<title>潮汐 · 模拟交易监控</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#070d19;color:#eef5ff;font:14px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:920px;margin:auto;padding:14px 12px 40px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{margin:4px 0 15px;font-size:18px;font-weight:700}em{color:#59e2d0;font-style:normal}
+small,footer{color:#9aafc7;font-size:12px}section,.tile{background:#0f192a;border:1px solid #20314b;padding:14px;border-radius:15px;margin-bottom:10px}
+.hero{background:radial-gradient(at top right,#123a4b,transparent 65%),#101d31}
+h1{font-size:34px;letter-spacing:-1px;margin:2px 0}h2{font-size:15px;margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.tile{margin:0;padding:10px}.stats{display:grid;grid-template-columns:repeat(3,1fr);margin:10px 0;gap:6px}
+.stats b,.tile strong{display:block;font-size:17px}svg{display:block;width:100%;height:110px}.tile svg{height:40px}
+.up{color:#4be2bb}.down{color:#ff7790}.warn{color:#ffc574}.tag{font-size:12px;color:#7ce3db;background:#123638;padding:4px 9px;border-radius:20px}
+.line{border-top:1px solid #23324a;padding:10px 0}.line:last-child{padding-bottom:0}
+.bar{height:6px;background:#e76287;border-radius:4px;overflow:hidden;margin:10px 0}.bar i{display:block;height:100%;background:#43debb}
+@media(min-width:700px){.grid{grid-template-columns:repeat(4,1fr)}main{padding:24px}svg{height:170px}}
+</style>
+<main><header><span><em>≋ 潮汐</em>　交易监控</span><span class="tag">模拟账户 · 只读</span></header>
+<section class="hero"><div class="row"><small>账户净值 · USDT</small><small id="health">连接中</small></div>
+<h1 id="balance">—</h1><div id="pnl"></div><div id="curve"></div>
+<div class="stats" id="stats"></div><small id="stamp">正在同步云端账户…</small></section>
+<section><div class="row"><h2>当前持仓</h2><small id="count"></small></div><div id="positions">加载中</div></section>
+<section><div class="row"><h2>合约行情</h2><small id="venue">正在连接</small></div><div class="grid" id="quotes"></div>
+<small>24 小时涨跌 · 折线从打开页面起采样，参考价不参与记账。</small></section>
+<section><h2>本轮全市场扫描</h2><div id="scan"></div></section>
+<section><h2>模拟交易流水</h2><div id="trades">加载中</div></section>
+<footer>按小时模拟扫描，页面每分钟检查账户更新。净值按最近扫描价格估算，减仓与平仓显示已实现净损益。非实盘。</footer></main>
+<script>
+const $=id=>document.getElementById(id),num=(n,d=4)=>n.toLocaleString('zh-CN',{maximumFractionDigits:d}),dt=t=>new Date(t*1000).toLocaleString('zh-CN',{hour12:false})
+const signed=(n,u='')=>'<b class="'+(n>=0?'up':'down')+'">'+(n>0?'+':'')+num(n)+u+'</b>'
+const stat=(label,v)=>'<div><small>'+label+'</small><b>'+v+'</b></div>'
+let state,historyMap={},source='',last=0
+function chart(vals){
+ const lo=Math.min(...vals),hi=Math.max(...vals),c=vals.at(-1)>=vals[0]?'#49dfbe':'#ff7790'
+ const pts=vals.map((v,i)=>[i*320/Math.max(1,vals.length-1),hi===lo?45:84-76*(v-lo)/(hi-lo)].join(',')).join(' ')
+ return '<svg viewBox="0 0 320 90" preserveAspectRatio="none"><path stroke="#263851" d="M0 15H320M0 45H320M0 75H320"/><polygon fill="'+c+'" opacity=".09" points="0,90 '+pts+' 320,90"/><polyline points="'+pts+'" fill="none" stroke="'+c+'" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>'
+}
+function draw(s){
+ const profit=s.equity-s.initial
+ $('balance').textContent=num(s.equity)
+ $('pnl').innerHTML='累计盈亏　'+signed(profit,' U')+'　'+signed(profit/s.initial*100,'%')
+ $('curve').innerHTML=chart(s.curve.map(x=>x[1]))
+ $('stats').innerHTML=stat('初始本金',num(s.initial))+stat('现金',num(s.cash,2))+stat('最大回撤',num(s.dd)+'%')
+ $('stamp').textContent='扫描 '+dt(s.at)+(s.incomplete?' · 估值数据不全':'')
+ $('count').textContent=s.positions.length+' / 5'
+ $('positions').innerHTML=s.positions.map(p=>'<div class="line"><div class="row"><b>'+p.asset+' · '+(p.qty>0?'多':'空')+'</b>'+signed((p.mark-p.entry)*p.qty,' U')+'</div><div class="stats">'+stat('开仓价',num(p.entry,8))+stat('估值价',num(p.mark,8))+stat('仓位 U',num(Math.abs(p.mark*p.qty),2))+'</div><small>开仓 '+dt(p.at)+'</small></div>').join('')||'当前空仓'
+ $('scan').innerHTML='<div class="row">'+s.regime+'<small>4 小时上涨占比 '+s.breadth+'%</small></div><div class="bar"><i style="width:'+s.breadth+'%"></i></div><div class="stats">'+stat('合约',s.total)+stat('有效',s.valid)+stat('技术候选',s.technical)+stat('近期事件',s.events)+stat('AI 送审',s.ai)+stat('持仓',s.positions.length)+'</div>'
+ $('trades').innerHTML=s.trades.slice().reverse().map(t=>'<div class="line"><div class="row"><b>'+t.asset+' · '+t.action+' · '+t.side+'</b>'+(t.action==='开仓'?'':signed(t.net,' U'))+'</div><small>'+dt(t.at)+'</small></div>').join('')||'暂无成交'
+}
+async function get(url){
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),7500)
+ try{const r=await fetch(url,{cache:'no-store',signal:ctl.signal});if(!r.ok)throw Error();return await r.json()}finally{clearTimeout(timer)}
+}
+async function account(){
+ try{
+  const s=await get('./data.json?v='+Math.floor(Date.now()/60000))
+  if(!state||s.at>=state.at){draw(s);state=s}
+  $('health').textContent=Date.now()/1000-state.at>7200?'扫描延迟':state.paused?'暂停开仓':'已同步'
+ }catch{$('health').textContent='同步失败 · 自动重试'}
+ setTimeout(account,60000)
+}
+async function ticker(){
+ if(!state||document.hidden){setTimeout(ticker,2000);return}
+ for(const v of (source==='Gate'?['Gate','OKX']:['OKX','Gate'])){
+  try{
+   const ok=v==='OKX',body=await get(ok?'https://www.okx.com/api/v5/market/tickers?instType=SWAP':'https://api.gateio.ws/api/v4/futures/usdt/tickers')
+   const prices=new Map()
+   for(const r of ok?body.data:body){
+    if(ok&&Math.abs(Date.now()-Number(r.ts))>45000)continue
+    const k=ok?r.instId.replace(/-USDT-SWAP$/,''):r.contract.replace(/_USDT$/,'')
+    const p=+r.last,c=ok?(p/r.open24h-1)*100:+r.change_percentage
+    if(p>0&&Number.isFinite(c))prices.set(k,[p,c,ok?p*r.volCcy24h:+r.volume_24h_quote])
+   }
+   const syms=state.assets.filter(k=>prices.has(k)).sort((a,b)=>prices.get(b)[2]-prices.get(a)[2])
+   if(!syms.length)throw Error()
+   if(source!==v)historyMap={}
+   source=v;last=Date.now()
+   const top=[...new Set([...state.positions.map(p=>p.asset).filter(k=>prices.has(k)),...syms])].slice(0,4)
+   $('quotes').innerHTML=top.map(k=>{
+    const [p,c]=prices.get(k),h=historyMap[k]??=[]
+    h.push(p);if(h.length>60)h.shift()
+    return '<div class="tile"><div class="row"><b>'+k+'</b><small>'+signed(+c.toFixed(2),'%')+'</small></div><strong>'+num(p,8)+'</strong>'+chart(h)+'</div>'
+   }).join('')
+   $('venue').textContent=v+' 参考 · '+new Date().toLocaleTimeString()
+   break
+  }catch{}
+ }
+ if(Date.now()-last>40000)$('venue').textContent='参考行情延迟 · 重试中'
+ setTimeout(ticker,12000)
+}
+account();ticker()
+</script></html>
