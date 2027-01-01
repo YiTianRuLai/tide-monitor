@@ -37,7 +37,13 @@ function chart(vals){
  const pts=vals.map((v,i)=>[i*320/Math.max(1,vals.length-1),hi===lo?45:84-76*(v-lo)/(hi-lo)].join(',')).join(' ')
  return '<svg viewBox="0 0 320 90" preserveAspectRatio="none"><path stroke="#263851" d="M0 15H320M0 45H320M0 75H320"/><polygon fill="'+c+'" opacity=".09" points="0,90 '+pts+' 320,90"/><polyline points="'+pts+'" fill="none" stroke="'+c+'" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>'
 }
+function fallback(s){
+ if(!s.quotes?.length)return
+ $('venue').textContent='OKX 扫描价 · '+new Date(s.at*1000).toLocaleTimeString()
+ $('quotes').innerHTML=s.quotes.map(([k,p,c])=>'<div class="tile"><b>'+k+'</b><strong>'+num(p,8)+'</strong>'+signed(c,'%')+'</div>').join('')
+}
 function draw(s){
+ if(Date.now()-last>40000)fallback(s)
  const profit=s.equity-s.initial
  $('balance').textContent=num(s.equity)
  $('pnl').innerHTML='累计盈亏　'+signed(profit,' U')+'　'+signed(profit/s.initial*100,'%')
@@ -87,7 +93,7 @@ async function ticker(){
    break
   }catch{}
  }
- if(Date.now()-last>40000)$('venue').textContent='参考行情延迟 · 重试中'
+ if(Date.now()-last>40000)fallback(state)
  setTimeout(ticker,12000)
 }
 account();ticker()
